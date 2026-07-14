@@ -5,12 +5,23 @@ require 'json'
 require 'google/cloud/firestore'
 require 'fileutils'
 
-SHARED_DRIVE_PATH = "\\\\10.140.10.4\\ztcn\\公共\u6587\u6863MLWL\\\u63a5\u5f85\u7167\u7247 Resepsi"
 MOCK_SHARED_DRIVE_PATH = File.expand_path('mock_shared_drive', __dir__)
 
 def active_shared_drive_path
-  if Dir.exist?(SHARED_DRIVE_PATH)
-    SHARED_DRIVE_PATH
+  configured_path = nil
+  config_path = File.expand_path('config.json', __dir__)
+  if File.exist?(config_path)
+    begin
+      config = JSON.parse(File.read(config_path))
+      configured_path = config['shared_drive_path']
+    rescue => e
+      puts "Error reading config.json: #{e.message}"
+    end
+  end
+  configured_path = ENV['SHARED_DRIVE_PATH'] if configured_path.nil? || configured_path.strip.empty?
+
+  if configured_path && !configured_path.strip.empty? && Dir.exist?(configured_path)
+    configured_path
   else
     FileUtils.mkdir_p(MOCK_SHARED_DRIVE_PATH) unless Dir.exist?(MOCK_SHARED_DRIVE_PATH)
     MOCK_SHARED_DRIVE_PATH
