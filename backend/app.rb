@@ -40,126 +40,102 @@ use Rack::Cors do
   end
 end
 
-# Database File Paths (Offline Mock Fallback)
-LOCAL_DB_FILE = File.expand_path('local_db.json', __dir__)
+# Database SQLite Setup
+require 'sqlite3'
+DB_FILE = File.expand_path('omnisuite.db', __dir__)
 
-# Firestore Connection Setup
-def firestore_client
-  @firestore ||= begin
-    # Check if a Firestore key file path is provided in ENV
-    key_path = ENV['GOOGLE_APPLICATION_CREDENTIALS']
-    project_id = ENV['FIRESTORE_PROJECT_ID']
+def db_connection
+  @db ||= begin
+    db = SQLite3::Database.new(DB_FILE)
+    db.results_as_hash = true
     
-    if key_path && File.exist?(key_path) && project_id
-      Google::Cloud::Firestore.new(
-        project_id: project_id,
-        credentials: key_path
-      )
-    else
-      nil
+    # Create tables if they don't exist
+    db.execute <<-SQL
+      CREATE TABLE IF NOT EXISTS tasks (
+        id TEXT PRIMARY KEY,
+        title TEXT,
+        project TEXT,
+        assignedTo TEXT,
+        startDate TEXT,
+        deadline TEXT,
+        level TEXT,
+        createdAt TEXT,
+        status TEXT,
+        blockers TEXT
+      );
+    SQL
+    
+    db.execute <<-SQL
+      CREATE TABLE IF NOT EXISTS inventory (
+        id TEXT PRIMARY KEY,
+        name TEXT,
+        spec TEXT,
+        qty INTEGER,
+        category TEXT,
+        status TEXT
+      );
+    SQL
+    
+    db.execute <<-SQL
+      CREATE TABLE IF NOT EXISTS loans (
+        id TEXT PRIMARY KEY,
+        itemId TEXT,
+        itemName TEXT,
+        borrower TEXT,
+        qty INTEGER,
+        loanDate TEXT,
+        returnDate TEXT,
+        status TEXT,
+        purpose TEXT
+      );
+    SQL
+    
+    # Seed if tasks table is empty
+    if db.get_first_value("SELECT COUNT(*) FROM tasks") == 0
+      db.execute("INSERT INTO tasks VALUES ('TSK-1001', 'Persiapkan Laporan Inventaris Bulanan', 'Internal Audit', 'User 1', '2026-07-14', '2026-07-21', 'biasa', '2026-07-14 09:00:00', 'Sedang Berjalan', '')")
+      db.execute("INSERT INTO tasks VALUES ('TSK-1002', 'Update Stok Backdrop Banner CNGR', 'Signage Setup', 'User 2', '2026-07-14', '2026-07-16', 'penting', '2026-07-14 09:30:00', 'Belum Selesai', 'Menunggu kiriman vendor')")
+      db.execute("INSERT INTO tasks VALUES ('TSK-1003', 'Audit ID Card Holder & Lanyard PIC', 'HR Support', 'User 3', '2026-07-12', '2026-07-13', 'biasa', '2026-07-12 11:00:00', 'Selesai', '')")
     end
-  rescue => e
-    puts "Failed to initialize Firestore: #{e.message}"
-    nil
+    
+    if db.get_first_value("SELECT COUNT(*) FROM inventory") == 0
+      db.execute("INSERT INTO inventory VALUES ('INV-001', 'Backdrop Banner PVC', '3m x 2m PVC', 4, 'Signage', 'Perlu Ganti')")
+      db.execute("INSERT INTO inventory VALUES ('INV-002', 'Roll-Up Banner Media', '85cm x 200cm', 6, 'Signage', 'Baik')")
+      db.execute("INSERT INTO inventory VALUES ('INV-003', 'Stiker Helm Safety CNGR', '10cm x 10cm', 120, 'Stiker', 'Baik')")
+    end
+    
+    if db.get_first_value("SELECT COUNT(*) FROM loans") == 0
+      db.execute("INSERT INTO loans VALUES ('LN-001', 'INV-001', 'Backdrop Banner PVC', 'User 1', 1, '2026-07-14', '2026-07-16', 'Borrowed', 'CNGR Anniversary event')")
+    end
+    
+    db
   end
 end
 
-# Helper to read data (Firestore OR Local Fallback)
 def read_data(collection_name)
-  client = firestore_client
-  if client
-    begin
-      docs = client.col(collection_name).get
-      docs.map { |d| d.data.merge(id: d.document_id) }
-    rescue => e
-      puts "Firestore read error: #{e.message}, falling back to local storage"
-      read_local_db(collection_name)
-    end
-  else
-    read_local_db(collection_name)
+  db_connection.execute("SELECT * FROM #{collection_name}").map do |row|
+    row.transform_keys(&:to_s)
   end
 end
 
-# Helper to write data (Firestore OR Local Fallback)
 def write_data(collection_name, doc_id, data)
-  client = firestore_client
-  if client
-    begin
-      client.col(collection_name).doc(doc_id).set(data, merge: true)
-      true
-    rescue => e
-      puts "Firestore write error: #{e.message}, writing to local storage"
-      write_local_db(collection_name, doc_id, data)
-    end
+  keys = data.keys.reject { |k| k == 'id' }
+  values = keys.map { |k| data[k] }
+  
+  exists = db_connection.get_first_value("SELECT COUNT(*) FROM #{collection_name} WHERE id = ?", [doc_id]) > 0
+  if exists
+    set_clause = keys.map { |k| "#{k} = ?" }.join(', ')
+    db_connection.execute("UPDATE #{collection_name} SET #{set_clause} WHERE id = ?", values + [doc_id])
   else
-    write_local_db(collection_name, doc_id, data)
+    all_keys = ['id'] + keys
+    placeholders = all_keys.map { '?' }.join(', ')
+    db_connection.execute("INSERT INTO #{collection_name} (#{all_keys.join(', ')}) VALUES (#{placeholders})", [doc_id] + values)
   end
+  true
 end
 
-# Helper to delete data (Firestore OR Local Fallback)
 def delete_data(collection_name, doc_id)
-  client = firestore_client
-  if client
-    begin
-      client.col(collection_name).doc(doc_id).delete
-      true
-    rescue => e
-      puts "Firestore delete error: #{e.message}, deleting locally"
-      delete_local_db(collection_name, doc_id)
-    end
-  else
-    delete_local_db(collection_name, doc_id)
-  end
-end
-
-# Local JSON DB helpers
-def read_local_db(collection_name)
-  unless File.exist?(LOCAL_DB_FILE)
-    seed_local_db
-  end
-  db = JSON.parse(File.read(LOCAL_DB_FILE))
-  db[collection_name] || []
-end
-
-def write_local_db(collection_name, doc_id, data)
-  db = File.exist?(LOCAL_DB_FILE) ? JSON.parse(File.read(LOCAL_DB_FILE)) : {}
-  db[collection_name] ||= []
-  
-  # Remove existing if any, and append updated data
-  db[collection_name].reject! { |item| item['id'] == doc_id }
-  db[collection_name] << data.merge('id' => doc_id)
-  
-  File.write(LOCAL_DB_FILE, JSON.pretty_generate(db))
+  db_connection.execute("DELETE FROM #{collection_name} WHERE id = ?", [doc_id])
   true
-end
-
-def delete_local_db(collection_name, doc_id)
-  return true unless File.exist?(LOCAL_DB_FILE)
-  db = JSON.parse(File.read(LOCAL_DB_FILE))
-  db[collection_name] ||= []
-  db[collection_name].reject! { |item| item['id'] == doc_id }
-  
-  File.write(LOCAL_DB_FILE, JSON.pretty_generate(db))
-  true
-end
-
-def seed_local_db
-  default_db = {
-    'tasks' => [
-      { 'id' => 'TSK-1001', 'title' => 'Persiapkan Laporan Inventaris Bulanan', 'project' => 'Internal Audit', 'assignedTo' => 'User 1', 'startDate' => '2026-07-14', 'deadline' => '2026-07-21', 'level' => 'biasa', 'createdAt' => '2026-07-14 09:00:00', 'status' => 'Sedang Berjalan', 'blockers' => '' },
-      { 'id' => 'TSK-1002', 'title' => 'Update Stok Backdrop Banner CNGR', 'project' => 'Signage Setup', 'assignedTo' => 'User 2', 'startDate' => '2026-07-14', 'deadline' => '2026-07-16', 'level' => 'penting', 'createdAt' => '2026-07-14 09:30:00', 'status' => 'Belum Selesai', 'blockers' => 'Menunggu kiriman vendor' },
-      { 'id' => 'TSK-1003', 'title' => 'Audit ID Card Holder & Lanyard PIC', 'project' => 'HR Support', 'assignedTo' => 'User 3', 'startDate' => '2026-07-12', 'deadline' => '2026-07-13', 'level' => 'biasa', 'createdAt' => '2026-07-12 11:00:00', 'status' => 'Selesai', 'blockers' => '' }
-    ],
-    'inventory' => [
-      { 'id' => 'INV-001', 'name' => 'Backdrop Banner PVC', 'spec' => '3m x 2m PVC', 'qty' => 4, 'category' => 'Signage', 'status' => 'Perlu Ganti' },
-      { 'id' => 'INV-002', 'name' => 'Roll-Up Banner Media', 'spec' => '85cm x 200cm', 'qty' => 6, 'category' => 'Signage', 'status' => 'Baik' },
-      { 'id' => 'INV-003', 'name' => 'Stiker Helm Safety CNGR', 'spec' => '10cm x 10cm', 'qty' => 120, 'category' => 'Stiker', 'status' => 'Baik' }
-    ],
-    'loans' => [
-      { 'id' => 'LN-001', 'itemId' => 'INV-001', 'itemName' => 'Backdrop Banner PVC', 'borrower' => 'User 1', 'qty' => 1, 'loanDate' => '2026-07-14', 'returnDate' => '2026-07-16', 'status' => 'Borrowed', 'purpose' => 'CNGR Anniversary event' }
-    ]
-  }
-  File.write(LOCAL_DB_FILE, JSON.pretty_generate(default_db))
 end
 
 # --- Sinatra Routes ---
@@ -301,5 +277,9 @@ post '/api/shared-drive/upload' do
     status 400
     json({ success: false, error: "No file uploaded" })
   end
+end
+
+get '/api/db/download' do
+  send_file DB_FILE, filename: 'omnisuite.db', type: 'application/x-sqlite3'
 end
 
