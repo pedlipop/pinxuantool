@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OmniSuite - Ruby + TS Enterprise Hub</title>
+  
+  <!-- Stylesheet -->
+  <link rel="stylesheet" href="styles.css">
+
+  <!-- Google Fonts: Inter & Outfit -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+  
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+
+  <!-- Root Application Layout -->
+  <div id="app-layout">
+    
+    <!-- Sidebar -->
+    <aside id="app-sidebar">
+      <div class="sidebar-header">
+        <div class="sidebar-logo">Ω</div>
+        <div class="sidebar-title-group">
+          <h1 class="brand-text">OmniSuite</h1>
+          <span class="sub-brand-text">Sinatra & TS Hub</span>
+        </div>
+      </div>
+
+      <nav class="sidebar-navigation">
+        <button id="nav-dashboard" class="nav-btn active">
+          <i data-lucide="layout-dashboard"></i> Dashboard
+        </button>
+        <button id="nav-tasks" class="nav-btn">
+          <i data-lucide="check-square"></i> Task Tracker
+        </button>
+        <button id="nav-inventory" class="nav-btn">
+          <i data-lucide="archive"></i> Inventory
+        </button>
+        <button id="nav-shareddrive" class="nav-btn">
+          <i data-lucide="folder-open"></i> Shared Drive
+        </button>
+        <button id="nav-settings" class="nav-btn">
+          <i data-lucide="settings"></i> System Config
+        </button>
+      </nav>
+
+      <!-- Sync Status -->
+      <div class="sidebar-status-container">
+        <div class="status-card">
+          <span id="db-status-dot" class="status-dot offline"></span>
+          <div class="status-info">
+            <p id="db-status-mode" class="status-title">Checking Server...</p>
+            <p id="db-status-desc" class="status-desc">Loading DB configurations...</p>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main View Workspace -->
+    <main id="app-main">
+      <!-- Header -->
+      <header id="main-header">
+        <h2 id="view-title">Dashboard</h2>
+        <div class="header-profile">
+          <span class="server-label">Ruby Sinatra Server: 127.0.0.1:4567</span>
+          <div class="profile-avatar">CN</div>
+        </div>
+      </header>
+
+      <!-- Dynamic View Wrapper -->
+      <div id="view-content">
+        <!-- Rendered dynamically by app.ts -->
+      </div>
+    </main>
+  </div>
+
+  <!-- Shared App Modals Container -->
+  <div id="modal-overlay" class="modal-overlay hidden">
+    <!-- Rendered dynamically by app.ts -->
+  </div>
+
+  <!-- Compiled Application Script -->
+  <script src="app.js"></script>
+</body>
+</html>

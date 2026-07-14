@@ -1,0 +1,11 @@
+# Logs
+*.log
+.system_generated/
+
+# Local database backup (can contain local mock entries)
+backend/local_db.json
+backend/mock_shared_drive/
+
+# System files
+.DS_Store
+Thumbs.db
